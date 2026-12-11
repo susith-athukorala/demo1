@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Integration Engine · Patient Journey Replay</title>
+<meta name="description" content="A teaching replay of how HL7 v2, FHIR and CDA messages move through a hospital integration engine. All data simulated.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#05070b;--cyan:#7fd8ff;--gold:#e2c06f;--green:#3fe39a;--red:#ff4f6e;
+  --ivory:#eae6dc;--grey:#767c88;--panel:rgba(13,16,22,.88);--line:rgba(255,255,255,.08);
+  --mono:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;
+  --sans:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ivory);font-family:var(--sans)}
+body{min-height:100vh;overflow-x:hidden}
+#bg{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+.wrap{position:relative;z-index:1;max-width:1120px;margin:0 auto;padding:26px 16px 40px}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-family:var(--mono);
+  font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--cyan);margin-bottom:6px}
+header .clock{color:var(--ivory);letter-spacing:.04em;text-transform:none;white-space:nowrap}
+header .clock b{font-weight:700}
+header .clock span{color:var(--grey)}
+header .ff{color:var(--gold);margin-left:8px;opacity:0;transition:opacity .3s}
+header .ff.on{opacity:1}
+#viz{display:block;width:100%}
+.panel{border:1px solid var(--line);border-radius:16px;background:var(--panel);
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.narr{display:flex;gap:12px;align-items:flex-start;padding:14px 18px;border-bottom:1px solid var(--line);min-height:62px;font-size:14px;line-height:1.55}
+.narr .ts{font-family:var(--mono);font-size:11px;color:var(--cyan);padding-top:3px;flex:none;min-width:92px}
+.narr .txt{transition:opacity .25s}
+.controls{display:flex;gap:8px;align-items:center;padding:12px 18px;flex-wrap:wrap}
+.btn{appearance:none;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.02);color:var(--ivory);
+  border-radius:999px;padding:7px 15px;font:500 13px var(--sans);cursor:pointer;transition:background .15s,opacity .15s}
+.btn:hover{background:rgba(255,255,255,.07)}
+.btn:disabled{opacity:.35;cursor:default}
+.btn.primary{background:linear-gradient(180deg,#9fe4ff,#5cbfe6);color:#04131c;border-color:transparent;font-weight:600;min-width:78px}
+.btn.small{padding:7px 11px;font-family:var(--mono);font-size:12px}
+input[type=range]{flex:1;min-width:140px;-webkit-appearance:none;appearance:none;height:4px;border-radius:4px;
+  background:linear-gradient(90deg,var(--cyan) var(--p,0%),rgba(255,255,255,.12) var(--p,0%));outline:none;margin-left:6px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:#bfeeff;box-shadow:0 0 10px rgba(127,216,255,.8);cursor:pointer}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radius:50%;background:#bfeeff;cursor:pointer}
+#lanes{display:block;width:100%;height:190px;border-top:1px solid var(--line);cursor:pointer}
+.lower{display:grid;grid-template-columns:1fr 250px;border-top:1px solid var(--line)}
+.insp{min-width:0;border-right:1px solid var(--line)}
+.insp-h{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:12px 18px 8px;font-size:12px;color:#b9b6ad}
+.insp-h .t{font-family:var(--mono);font-weight:700;color:var(--ivory);font-size:12.5px}
+.tag{font-family:var(--mono);font-size:10.5px;border:1px solid var(--line);border-radius:6px;padding:2px 6px;color:#cfcac0}
+.route{display:flex;flex-wrap:wrap;gap:6px;padding:0 18px 10px}
+.rchip{font-family:var(--mono);font-size:10.5px;border-radius:999px;padding:2px 8px;border:1px solid var(--line)}
+.rchip.ack{color:var(--green);border-color:rgba(63,227,154,.4)}
+.rchip.nack{color:var(--red);border-color:rgba(255,79,110,.45)}
+.rchip.queued{color:var(--gold);border-color:rgba(226,192,111,.45)}
+pre#raw{margin:0;padding:12px 18px 16px;font:400 11.5px/1.65 var(--mono);color:#c9c4b8;max-height:340px;overflow:auto;white-space:pre;
+  border-top:1px dashed var(--line);background:rgba(0,0,0,.18)}
+#fexp{padding:10px 18px;border-top:1px dashed var(--line);font-size:12px;color:#b9b6ad;min-height:62px;background:rgba(127,216,255,.035)}
+#fexp .fk{font:700 12px var(--mono);color:var(--cyan)} #fexp .fn{color:var(--ivory);font-weight:600} #fexp .sg{color:var(--grey)}
+#fexp .fv{font:400 11px var(--mono);color:#d8d2c3;margin-top:4px;word-break:break-all}
+#fexp .comps{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:6px} #fexp .cp{font:400 10.5px var(--mono);color:#a9a597} #fexp .cp b{color:var(--gold);font-weight:600}
+#fexp .rep{width:100%;font:600 10px var(--mono);color:var(--grey);margin-top:2px}
+pre#raw .f{cursor:pointer;border-radius:3px} pre#raw .f:hover{background:rgba(127,216,255,.12)} pre#raw .f.sel{outline:1px solid rgba(127,216,255,.6)}
+pre#raw .cm{color:#7b8290;font-style:italic}
+pre#raw .s{color:var(--cyan);font-weight:600}
+pre#raw .p{color:#59606c}
+pre#raw .c{color:#8a7f63}
+pre#raw .k{color:#9fc9ff}
+pre#raw .v{color:#a9e8c4}
+pre#raw .hl{background:rgba(226,192,111,.16);color:#ffe2a0;border-radius:3px}
+.stats{padding:14px 18px;display:grid;gap:12px;align-content:start}
+.stat .n{font:700 20px var(--mono);color:var(--ivory)}
+.stat .l{font-size:11.5px;color:var(--grey);margin-top:2px}
+.stat.g .n{color:var(--green)} .stat.r .n{color:var(--red)} .stat.y .n{color:var(--gold)}
+.key{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 22px;margin:22px 4px 0;font-size:12.5px;color:#a9a597;line-height:1.5}
+.key b{color:var(--ivory);font-weight:600}
+.sw{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+footer{margin-top:22px;font-size:11.5px;color:var(--grey);text-align:center;line-height:1.6}
+@media (max-width:760px){
+  .wrap{padding:18px 10px 30px}
+  header{font-size:9.5px}
+  .narr{font-size:13px;padding:12px 14px;flex-direction:column;gap:4px}
+  .controls{padding:10px 14px}
+  .btn{padding:6px 12px;font-size:12px}
+  .lower{grid-template-columns:1fr}
+  .insp{border-right:0;border-bottom:1px solid var(--line)}
+  .stats{grid-template-columns:repeat(3,1fr)}
+  .stat .n{font-size:16px}
+  pre#raw{font-size:10.5px;max-height:220px}
+  #lanes{height:170px}
+}
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<div class="wrap">
+  <header>
+    <div>Integration engine · patient journey replay</div>
+    <div class="clock"><b id="clock">Day 1 · 07:30</b> <span>local time</span><span class="ff" id="ff">⏩ fast-forward</span></div>
+  </header>
+
+  <canvas id="viz" aria-label="Ten hospital systems connected to a central integration engine"></canvas>
+
+  <section class="panel">
+    <div class="narr"><span class="ts" id="nts">Day 1 · 07:30</span><span class="txt" id="ntxt"></span></div>
+    <div class="controls">
+      <button class="btn" id="prev">‹ Prev</button>
+      <button class="btn primary" id="play">Play</button>
+      <button class="btn" id="next">Next ›</button>
+      <button class="btn" id="restart">Restart</button>
+      <button class="btn small" id="speed">1×</button>
+      <input type="range" id="scrub" min="0" max="2100" step="1" value="0" aria-label="Replay position">
+    </div>
+    <canvas id="lanes" aria-label="Message timeline by system"></canvas>
+    <div class="lower">
+      <div class="insp">
+        <div class="insp-h" id="ihead"><span class="t">Message inspector</span></div>
+        <div class="route" id="iroute"></div>
+        <div id="fexp" style="display:none"></div>
+        <pre id="raw">Press Play, or Next to step through the journey message by message.</pre>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="n" id="s-routed">0</div><div class="l">messages routed</div></div>
+        <div class="stat g"><div class="n" id="s-ack">0</div><div class="l">deliveries accepted (AA)</div></div>
+        <div class="stat r"><div class="n" id="s-nack">0</div><div class="l">deliveries rejected (AE / AR)</div></div>
+        <div class="stat y"><div class="n" id="s-q">0</div><div class="l">waiting in queue</div></div>
+        <div class="stat"><div class="n" id="s-lat">–</div><div class="l">mean delivery time</div></div>
+        <div class="stat"><div class="n" id="s-term">0</div><div class="l">terminology lookups</div></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="key">
+    <div><span class="sw" style="background:var(--cyan)"></span><b>Blue packet</b> a message in transit to the engine</div>
+    <div><span class="sw" style="background:var(--green)"></span><b>Green</b> delivered and acknowledged (MSA|AA)</div>
+    <div><span class="sw" style="background:var(--red)"></span><b>Red</b> rejected by the receiver (MSA|AE or AR)</div>
+    <div><span class="sw" style="background:var(--gold)"></span><b>Gold</b> held in the engine's queue for retry</div>
+    <div><b>Detour to Terminology</b> the engine maps a local code to SNOMED CT-AU or LOINC before routing</div>
+    <div><b>Inside the globe</b> the engine's routing mesh; each message lights the paths it takes. Drag to rotate</div>
+    <div><b>Timeline</b> one row per system; hollow = sent, filled = received. Tap it to jump</div>
+    <div><b>Ring around a system</b> its message load over the last hour</div>
+  </div>
+
+  <footer>Teaching demo. The patient, hospital, identifiers and messages are fictional and simplified. Codes are shown for illustration; check them against the current national terminology release before reuse.</footer>
+</div>
+
+<script>
+(() => {
+'use strict';
+function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);
+  t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+const R = rng(1214);
+
+/* ---------- systems ---------- */
+const SYS = [
+  {id:'pas', name:'PAS',              short:'PAS',   sub:'HL7 v2.4 · ADT',          side:0},
+  {id:'ed',  name:'ED SYSTEM',        short:'ED',    sub:'FHIR R4 · Encounter',     side:0},
+  {id:'lis', name:'PATHOLOGY LIS',    short:'PATH',  sub:'HL7 v2 · ORM / ORU',      side:0},
+  {id:'ris', name:'RADIOLOGY',        short:'RAD',   sub:'HL7 v2 · ORM / ORU · PACS',side:0},
+  {id:'rx',  name:'PHARMACY',         short:'PHARM', sub:'HL7 v2 · RDE',            side:0},
+  {id:'emr', name:'EMR',              short:'EMR',   sub:'HL7 v2 + FHIR R4',        side:1},
+  {id:'term',name:'TERMINOLOGY',      short:'TERM',  sub:'SNOMED CT-AU · LOINC',    side:1},
+  {id:'mhr', name:'MY HEALTH RECORD', short:'MHR',   sub:'CDA · B2B gateway',       side:1},
+  {id:'gp',  name:'GP PRACTICE',      short:'GP',    sub:'Secure messaging · REF',  side:1},
+  {id:'rpm', name:'RPM PLATFORM',     short:'RPM',   sub:'FHIR R4 · Observation',   side:1},
+];
+const SI = Object.fromEntries(SYS.map((s,i)=>[s.id,i]));
+const N = 2100, START = 450;            // timeline in minutes from Day 1 07:30
+const GP_OFFLINE = [1600, 1722];
+
+/* ---------- time helpers ---------- */
+const dayOf = t => Math.floor((START+t)/1440)+1;
+const hm = t => { const m=Math.floor((START+t)%1440); return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'); };
+const when = t => `Day ${dayOf(t)} · ${hm(Math.max(0,Math.min(N,t)))}`;
+const ts = (t,sec='00') => `2026121${3+dayOf(t)}${hm(t).replace(':','')}${sec}`;
+
+/* ---------- the narrated journey ---------- */
+/* ---------- HL7 v2.4 builders: fields are placed by number, so positions stay correct ---------- */
+const seg = (id, f) => { const max=Math.max(...Object.keys(f).map(Number)); const a=[];
+  for (let i=(id==='MSH'?2:1); i<=max; i++) a.push(f[i]??''); return id+'|'+a.join('|'); };
+const msh = (t, sApp, sFac, rApp, rFac, type, ctl, sec='00') => seg('MSH',{2:'^~\\&',3:sApp,4:sFac,5:rApp,6:rFac,7:ts(t,sec)+'+1030',9:type,10:ctl,11:'P',12:'2.4',17:'AUS',18:'UNICODE UTF-8',19:'en'});
+const ack = (t, from, to, trig, ctl, refCtl, code, text, err) => [
+  `── acknowledgement returned by ${from} ──`,
+  msh(t, from, from==='GPMSG'?'DEMOGP':'DEMOHOSP', to, 'DEMOHOSP', `ACK^${trig}^ACK`, ctl, '02'),
+  seg('MSA',{1:code,2:refCtl,...(text?{3:text}:{})}),
+  ...(err?[seg('ERR',{1:err})]:[]) ].join('\n');
+const DOC = 'D0042^DEMO^DOCTOR^^^DR^^^AUSHICPR', CARD = 'D0107^DEMO^CARDIOLOGIST^^^DR^^^AUSHICPR', GPX='GP0300^GP^DEMO^^^DR^^^AUSHICPR';
+const PID_ED = seg('PID',{1:'1',3:'ED-T8841^^^DEMOHOSP^MR',5:'TESTPATIENT^DEMO^^^MS^^L',7:'19470315',8:'F',11:'1 Example St^^Adelaide^SA^5000^AUS^H',18:'V900121'});
+const PID_FULL = seg('PID',{1:'1',3:'DEMO0001^^^DEMOHOSP^MR~DEMO-MC-0001^^^AUSHIC^MC~DEMO-IHI-0001^^^AUSHIC^NI',5:'TESTPATIENT^DEMO^^^MS^^L',
+  7:'19470315',8:'F',10:'4^Neither Aboriginal nor Torres Strait Islander origin^L',11:'1 Example St^^Adelaide^SA^5000^AUS^H',
+  13:'^PRN^PH^^61^08^55500001',15:'en^English^ISO639',16:'W^Widowed^HL70002',18:'V900121',28:'AUS^Australia^ISO3166'});
+const PD1 = seg('PD1',{4:GPX});
+const NK1 = seg('NK1',{1:'1',2:'TESTPATIENT^DAUGHTER^^^MS^^L',3:'CHD^Child^HL70063',5:'^PRN^CP^^61^^0400000001',7:'N^Next of kin^HL70131'});
+const AL1 = seg('AL1',{1:'1',2:'DA^Drug allergy^HL70127',3:'^Penicillin^L',4:'MO^Moderate^HL70128',5:'Rash'});
+const PV1_ED = seg('PV1',{1:'1',2:'E',3:'ED^RESUS^03^DEMOHOSP',4:'E^Emergency^HL70007',7:DOC,10:'EMD',14:'SR^Self referral^L',19:'V900121^^^DEMOHOSP^VN',39:'DEMOHOSP',44:ts(12)});
+const PV1_IP = (extra={}) => seg('PV1',{1:'1',2:'I',3:'4C^12^A^DEMOHOSP',4:'E^Emergency^HL70007',6:'ED^RESUS^03^DEMOHOSP',7:CARD,10:'CAR',14:'ED^Emergency department^L',17:CARD,19:'V900121^^^DEMOHOSP^VN',39:'DEMOHOSP',44:ts(12),...extra});
+const NSTEMI = '401314000^Acute non-ST segment elevation myocardial infarction^SCT';
+const TNI = '89579-7^Troponin I.cardiac [Mass/volume] in Serum or Plasma by High sensitivity method^LN^HSTNI^hs Troponin I^L';
+const TQ = (t,p) => `1^^^${ts(t)}^^${p}`;
+
+const MSGS = [
+ {id:'m1', t:12, from:'pas', to:['emr','lis','ris','rx','ed'], type:'ADT^A04', std:'HL7v2', hlf:'PID-3',
+  text:'A 79-year-old woman arrives in ED with chest pain. The PAS registers the attendance under a temporary ED number and sends one ADT^A04. The engine copies it to the five systems that subscribe to ADT events.',
+  raw:[msh(12,'PAS','DEMOHOSP','ENGINE','DEMOHOSP','ADT^A04^ADT_A01','PAS000101'),
+       seg('EVN',{1:'A04',2:ts(12),5:'REG01^CLERK^DEMO',6:ts(12)}), PID_ED, NK1, PV1_ED,
+       seg('PV2',{3:'^Chest pain, central, 2 hours^L'}), AL1].join('\n')},
+ {id:'m2', t:19, from:'ed', to:['emr'], type:'Condition', std:'FHIR', term:true,
+  text:'Triage records the presenting problem as free text. Before routing, the engine asks the terminology server to code it, and gets SNOMED CT 29857009 |Chest pain|. The EMR receives a coded FHIR Condition.',
+  raw:`{
+  "resourceType": "Condition",
+  "clinicalStatus": { "coding": [{ "system": "http://terminology.hl7.org/CodeSystem/condition-clinical", "code": "active" }] },
+  "category": [{ "coding": [{ "system": "http://terminology.hl7.org/CodeSystem/condition-category", "code": "encounter-diagnosis" }] }],
+  "code": {
+    "coding": [{ "system": "http://snomed.info/sct", "code": "29857009", "display": "Chest pain" }],
+    "text": "c/o central chest pain 2h, radiating L arm"
+  },
+  "subject": { "reference": "Patient/DEMO0001" },
+  "encounter": { "reference": "Encounter/V900121" },
+  "recordedDate": "2026-12-14T07:49:00+10:30"
+}`, hl:'29857009'},
+ {id:'m3', t:27, from:'emr', to:['lis'], type:'ORM^O01', std:'HL7v2', hlf:'OBR-4',
+  text:'The doctor orders a high-sensitivity troponin and kidney function as STAT. Each test is an ORC/OBR pair inside one ORM^O01. The pathology system acknowledges it with MSA|AA.',
+  raw:[msh(27,'EMR','DEMOHOSP','LIS','DEMOHOSP','ORM^O01^ORM_O01','EMR004410'), PID_ED,
+       seg('PV1',{1:'1',2:'E',3:'ED^RESUS^03^DEMOHOSP',19:'V900121^^^DEMOHOSP^VN'}),
+       seg('ORC',{1:'NW',2:'ORD7781^EMR',4:'GRP2201^EMR',7:TQ(27,'S'),9:ts(27),10:'D0042^DEMO^DOCTOR',12:DOC,13:'ED^RESUS^03',21:'Demo Hospital'}),
+       seg('OBR',{1:'1',2:'ORD7781^EMR',4:'HSTNI^hs Troponin I^L',6:ts(27),13:'Chest pain ?ACS',16:DOC,24:'CH',27:TQ(27,'S'),31:'^Chest pain^L'}),
+       seg('ORC',{1:'NW',2:'ORD7782^EMR',4:'GRP2201^EMR',7:TQ(27,'S'),9:ts(27),10:'D0042^DEMO^DOCTOR',12:DOC,13:'ED^RESUS^03',21:'Demo Hospital'}),
+       seg('OBR',{1:'2',2:'ORD7782^EMR',4:'UEC^Urea Electrolytes Creatinine^L',6:ts(27),16:DOC,24:'CH',27:TQ(27,'S')}),
+       ack(27,'LIS','EMR','O01','LIS990311','EMR004410','AA')].join('\n')},
+ {id:'m4', t:29, from:'emr', to:['ris'], type:'ORM^O01', std:'HL7v2', hlf:'OBR-30',
+  text:'A portable chest X-ray is ordered with another ORM^O01. OBR-30 tells radiology to bring the machine to the patient. Radiology accepts it and books it on the worklist.',
+  raw:[msh(29,'EMR','DEMOHOSP','RIS','DEMOHOSP','ORM^O01^ORM_O01','EMR004412'), PID_ED,
+       seg('PV1',{1:'1',2:'E',3:'ED^RESUS^03^DEMOHOSP',19:'V900121^^^DEMOHOSP^VN'}),
+       seg('ORC',{1:'NW',2:'ORD7790^EMR',7:TQ(29,'S'),9:ts(29),12:DOC,13:'ED^RESUS^03'}),
+       seg('OBR',{1:'1',2:'ORD7790^EMR',4:'CXRPA^Chest X-ray PA^L',6:ts(29),13:'Chest pain, exclude other causes',16:DOC,24:'RAD',27:TQ(29,'S'),30:'PORT',31:'^Chest pain^L'}),
+       ack(29,'RIS','EMR','O01','RIS771204','EMR004412','AA')].join('\n')},
+ {id:'m5', t:36, from:'emr', to:[{id:'rx',st:'nack'}], type:'RDE^O11', std:'HL7v2', hlf:'MSA-1',
+  text:'Aspirin is ordered. Pharmacy rejects the RDE^O11 with an application error (MSA|AE). ERR-1 points at PID-3 with code 204, unknown key identifier: pharmacy has no patient under the temporary ED number. The engine keeps the failed message in its error queue instead of dropping it.',
+  raw:[msh(36,'EMR','DEMOHOSP','PHARM','DEMOHOSP','RDE^O11^RDE_O11','EMR004420'), PID_ED,
+       seg('PV1',{1:'1',2:'E',3:'ED^RESUS^03^DEMOHOSP',19:'V900121^^^DEMOHOSP^VN'}),
+       seg('ORC',{1:'NW',2:'ORD7801^EMR',7:'1^STAT^^'+ts(36)+'^^S',9:ts(36),12:DOC,13:'ED^RESUS^03'}),
+       seg('RXE',{1:'1^STAT^^'+ts(36)+'^^S',2:'ASP300^Aspirin 300 mg tablet^L',3:'300',5:'mg^milligram^ISO+',6:'TAB^Tablet^L',7:'^Chew, then swallow^L',10:'1',11:'TAB^Tablet^L',20:'N'}),
+       seg('RXR',{1:'PO^Oral^HL70162'}),
+       ack(36,'PHARM','EMR','O11','RX0099','EMR004420','AE','Patient identifier not found','PID^1^3^204&Unknown key identifier&HL70357')].join('\n')},
+ {id:'m6', t:44, from:'pas', to:['emr','lis','ris','rx','ed'], type:'ADT^A40', std:'HL7v2', hlf:'MRG-1',
+  text:'Health records links the visit to her existing hospital number. The PAS sends ADT^A40 (merge patient). PID-3 carries the surviving identifiers, including Medicare and IHI, and MRG-1 names the number being retired. Every system moves its data from ED-T8841 to DEMO0001.',
+  raw:[msh(44,'PAS','DEMOHOSP','ENGINE','DEMOHOSP','ADT^A40^ADT_A39','PAS000117'),
+       seg('EVN',{1:'A40',2:ts(44),5:'HIM01^RECORDS^DEMO',6:ts(44)}), PID_FULL, PD1,
+       seg('MRG',{1:'ED-T8841^^^DEMOHOSP^MR',3:'V900121'}),
+       seg('PV1',{1:'1',2:'E',19:'V900121^^^DEMOHOSP^VN'})].join('\n')},
+ {id:'m7', t:46, from:null, to:['rx'], type:'RDE^O11', std:'HL7v2', resolves:'m5', hlf:'PID-3',
+  text:'The engine uses the merge it has just routed to rewrite PID-3 in the held order. It gives the message a new control ID and replays it from the error queue. This time pharmacy accepts it, and no one had to re-enter the order.',
+  raw:['── engine: PID-3 rewritten ED-T8841 → DEMO0001 (from ADT^A40 PAS000117), replay attempt 2 ──',
+       msh(46,'EMR','DEMOHOSP','PHARM','DEMOHOSP','RDE^O11^RDE_O11','EMR004420R1'), PID_FULL,
+       seg('PV1',{1:'1',2:'E',3:'ED^RESUS^03^DEMOHOSP',19:'V900121^^^DEMOHOSP^VN'}),
+       seg('ORC',{1:'NW',2:'ORD7801^EMR',7:'1^STAT^^'+ts(36)+'^^S',9:ts(36),12:DOC,13:'ED^RESUS^03'}),
+       seg('RXE',{1:'1^STAT^^'+ts(36)+'^^S',2:'ASP300^Aspirin 300 mg tablet^L',3:'300',5:'mg^milligram^ISO+',6:'TAB^Tablet^L',7:'^Chew, then swallow^L',10:'1',11:'TAB^Tablet^L',20:'N'}),
+       seg('RXR',{1:'PO^Oral^HL70162'}),
+       ack(46,'PHARM','EMR','O11','RX0101','EMR004420R1','AA')].join('\n')},
+ {id:'m8', t:96, from:'lis', to:['emr'], type:'ORU^R01', std:'HL7v2', term:true, hlf:'OBX-3',
+  text:'The first troponin is above the reference range (OBX-8 = H). The lab only sent its local code, so the engine adds LOINC 89579-7 as the primary code in OBX-3 and keeps the local code as the alternate. A copy to the GP is noted in OBR-28.',
+  raw:[msh(96,'LIS','DEMOHOSP','EMR','DEMOHOSP','ORU^R01^ORU_R01','LIS220031'), PID_FULL,
+       seg('PV1',{1:'1',2:'E',3:'ED^RESUS^03^DEMOHOSP',19:'V900121^^^DEMOHOSP^VN'}),
+       seg('ORC',{1:'RE',2:'ORD7781^EMR',3:'L26-48812^LIS',12:DOC}),
+       seg('OBR',{1:'1',2:'ORD7781^EMR',3:'L26-48812^LIS',4:'HSTNI^hs Troponin I^L',7:ts(70),14:ts(78),15:'SER&Serum&HL70070',16:DOC,22:ts(96),24:'CH',25:'F',28:GPX}),
+       seg('OBX',{1:'1',2:'NM',3:TNI,5:'64',6:'ng/L^ng/L^UCUM',7:'<16',8:'H',11:'F',14:ts(70),15:'DEMOLAB^Demo Pathology^L'}),
+       seg('NTE',{1:'1',2:'L',3:'Above the 99th percentile upper reference limit. Interpret with serial results and the clinical picture.'})].join('\n')},
+ {id:'m9', t:121, from:'ris', to:['emr'], type:'ORU^R01', std:'HL7v2', hlf:'OBX-2',
+  text:'Radiology reports the chest X-ray. The report text travels as TX observations, and an RP observation (reference pointer) links to the images in PACS, so the EMR can open them without copying the pictures. OBR-32 names the radiologist.',
+  raw:[msh(121,'RIS','DEMOHOSP','EMR','DEMOHOSP','ORU^R01^ORU_R01','RIS880214'), PID_FULL,
+       seg('PV1',{1:'1',2:'E',3:'ED^RESUS^03^DEMOHOSP',19:'V900121^^^DEMOHOSP^VN'}),
+       seg('ORC',{1:'RE',2:'ORD7790^EMR',3:'ACC55120^RIS',12:DOC}),
+       seg('OBR',{1:'1',2:'ORD7790^EMR',3:'ACC55120^RIS',4:'CXRPA^Chest X-ray PA^L',7:ts(58),16:DOC,22:ts(121),24:'RAD',25:'F',30:'PORT',32:'R0201&DEMO&RADIOLOGIST'}),
+       seg('OBX',{1:'1',2:'TX',3:'REPORT^Report^L',4:'1',5:'Portable AP chest. No focal consolidation.',11:'F'}),
+       seg('OBX',{1:'2',2:'TX',3:'REPORT^Report^L',4:'1',5:'Heart size within normal limits. No pneumothorax or effusion.',11:'F'}),
+       seg('OBX',{1:'3',2:'RP',3:'PACSLINK^Image link^L',5:'https://pacs.demohosp.example/viewer?acc=ACC55120^PACS^IMAGE^DICOM',11:'F'})].join('\n')},
+ {id:'m10', t:168, from:'lis', to:['emr'], type:'ORU^R01', std:'HL7v2', hlf:'OBX-8',
+  text:'The repeat troponin at three hours has risen to 212 ng/L (OBX-8 = HH). The EMR raises an alert for the treating team. The engine has cached the LOINC mapping, so there is no terminology detour this time.',
+  raw:[msh(168,'LIS','DEMOHOSP','EMR','DEMOHOSP','ORU^R01^ORU_R01','LIS220087'), PID_FULL,
+       seg('PV1',{1:'1',2:'E',3:'ED^RESUS^03^DEMOHOSP',19:'V900121^^^DEMOHOSP^VN'}),
+       seg('ORC',{1:'RE',2:'ORD7795^EMR',3:'L26-48990^LIS',12:DOC}),
+       seg('OBR',{1:'1',2:'ORD7795^EMR',3:'L26-48990^LIS',4:'HSTNI^hs Troponin I^L',7:ts(140),14:ts(146),15:'SER&Serum&HL70070',16:DOC,22:ts(168),24:'CH',25:'F',28:GPX}),
+       seg('OBX',{1:'1',2:'NM',3:TNI,5:'212',6:'ng/L^ng/L^UCUM',7:'<16',8:'HH',11:'F',14:ts(140),15:'DEMOLAB^Demo Pathology^L'}),
+       seg('NTE',{1:'1',2:'L',3:'Significant rise from previous result (64 ng/L). Clinical correlation required.'})].join('\n')},
+ {id:'m11', t:190, from:'pas', to:['emr','lis','ris','rx','ed'], type:'ADT^A06', std:'HL7v2', hlf:'PV1-3',
+  text:'Cardiology admits her. ADT^A06 changes the ED attendance into an inpatient stay. PV1-2 becomes I, PV1-3 moves her to Ward 4C bed 12, PV1-6 keeps where she came from, and DG1 carries a working diagnosis coded in SNOMED CT-AU.',
+  raw:[msh(190,'PAS','DEMOHOSP','ENGINE','DEMOHOSP','ADT^A06^ADT_A06','PAS000164'),
+       seg('EVN',{1:'A06',2:ts(190),5:'BED02^FLOW^DEMO',6:ts(190)}), PID_FULL, PD1, NK1, PV1_IP(),
+       seg('PV2',{3:NSTEMI}), AL1,
+       seg('DG1',{1:'1',3:NSTEMI,5:ts(190),6:'W^Working^HL70052'})].join('\n')},
+ {id:'m12', t:1620, from:'pas', to:['emr','lis','ris','rx','ed'], type:'ADT^A03', std:'HL7v2', hlf:'PV1-45',
+  text:'Next morning she is discharged. ADT^A03 sets PV1-45 (discharge time) and PV1-36 (discharged home), and the diagnosis becomes final. Every subscriber closes the episode, so outstanding worklists and bed boards clear on their own.',
+  raw:[msh(1620,'PAS','DEMOHOSP','ENGINE','DEMOHOSP','ADT^A03^ADT_A03','PAS000391'),
+       seg('EVN',{1:'A03',2:ts(1620),5:'WARD4C^CLERK^DEMO',6:ts(1620)}), PID_FULL, PD1,
+       PV1_IP({36:'01^Discharged to home^HL70112',37:'^Home',45:ts(1620)}),
+       seg('DG1',{1:'1',3:NSTEMI,5:ts(1620),6:'F^Final^HL70052'})].join('\n')},
+ {id:'m13', t:1628, from:'emr', to:['mhr'], type:'CDA Discharge Summary', std:'CDA', term:true,
+  text:'The discharge summary goes to My Health Record as a CDA document. The engine checks that the diagnosis is coded in SNOMED CT-AU, signs the package and sends it through the B2B gateway.',
+  raw:`<ClinicalDocument xmlns="urn:hl7-org:v3">
+  <code code="18842-5" codeSystem="2.16.840.1.113883.6.1" displayName="Discharge summary"/>
+  <title>Discharge Summary</title>
+  <effectiveTime value="${ts(1628)}+1030"/>
+  <recordTarget><patientRole><id extension="DEMO0001" root="1.2.36.1.2001.1003.0.DEMO"/></patientRole></recordTarget>
+  <component><structuredBody>
+    <component><section>
+      <title>Diagnoses</title>
+      <entry><observation classCode="OBS" moodCode="EVN">
+        <value code="401314000" codeSystem="2.16.840.1.113883.6.96"
+               displayName="Acute non-ST segment elevation myocardial infarction"/>
+      </observation></entry>
+    </section></component>
+  </structuredBody></component>
+</ClinicalDocument>`, hl:'401314000'},
+ {id:'m14', t:1631, from:'emr', to:[{id:'gp',st:'queued',at:1722}], type:'REF^I12', std:'HL7v2', hlf:'RF1-1',
+  text:'A copy of the summary is addressed to her GP as a REF^I12. The two PRD segments name the referring and receiving doctors, and the PDF rides in an ED (encapsulated data) observation. The practice\'s secure messaging client is offline, so the engine queues the message and retries every 15 minutes.',
+  raw:[msh(1631,'EMR','DEMOHOSP','GPMSG','DEMOGP','REF^I12^REF_I12','EMR009902'),
+       seg('RF1',{1:'A^Accepted^HL70283',2:'R^Routine^HL70280',3:'Med^Medical^HL70281',6:'RF0021',7:ts(1631)}),
+       seg('PRD',{1:'RP^Referring provider^HL70286',2:'CARDIOLOGIST^DEMO^^^DR',3:'1 Hospital Rd^^Adelaide^SA^5000^AUS',5:'^WPN^PH^^61^08^55500100',7:'D0107^^^AUSHICPR'}),
+       seg('PRD',{1:'RT^Referred to provider^HL70286',2:'GP^DEMO^^^DR',3:'2 Clinic Ave^^Adelaide^SA^5000^AUS',7:'GP0300^^^AUSHICPR'}),
+       PID_FULL, seg('DG1',{1:'1',3:NSTEMI,6:'F^Final^HL70052'}), AL1,
+       seg('OBR',{1:'1',4:'18842-5^Discharge summary^LN',7:ts(1628),16:CARD,25:'F'}),
+       seg('OBX',{1:'1',2:'ED',3:'18842-5^Discharge summary^LN',5:'^application^pdf^Base64^JVBERi0xLjQKJcfsj6IKNSAwIG9iago8PC9MZW5ndGgg…',11:'F'}),
+       '── engine queue: attempt 1 at '+hm(1631)+', TCP connect to gpmsg.demogp.example refused, next retry in 15 min ──'].join('\n')},
+ {id:'m15', t:1646, from:'emr', to:['rpm'], type:'ServiceRequest', std:'FHIR',
+  text:'She is enrolled in remote monitoring for blood pressure after discharge. The EMR sends a FHIR ServiceRequest to the RPM platform.',
+  raw:`{
+  "resourceType": "ServiceRequest",
+  "status": "active",
+  "intent": "order",
+  "code": { "text": "Remote blood pressure monitoring, twice daily, 6 weeks" },
+  "subject": { "reference": "Patient/DEMO0001" },
+  "occurrenceTiming": { "repeat": { "frequency": 2, "period": 1, "periodUnit": "d", "boundsDuration": { "value": 6, "unit": "wk" } } },
+  "requester": { "reference": "Practitioner/D0107" }
+}`, hl:'ServiceRequest'},
+ {id:'m16', t:1722, from:null, to:['gp'], type:'REF^I12', std:'HL7v2', resolves:'m14', hlf:'MSA-1',
+  text:'The GP practice comes back online. On the seventh retry the engine delivers the queued REF^I12 unchanged, with the same control ID, and the practice acknowledges it. No one at the hospital had to resend it.',
+  raw:['── engine queue: attempt 7 at '+hm(1722)+', delivered ──',
+       msh(1631,'EMR','DEMOHOSP','GPMSG','DEMOGP','REF^I12^REF_I12','EMR009902'),
+       seg('RF1',{1:'A^Accepted^HL70283',2:'R^Routine^HL70280',3:'Med^Medical^HL70281',6:'RF0021',7:ts(1631)}),
+       '…  (PRD, PID, DG1, AL1, OBR, OBX as queued)',
+       ack(1722,'GPMSG','EMR','I12','GP55102','EMR009902','AA')].join('\n')},
+ {id:'m17', t:1985, from:'rpm', to:['emr'], type:'Observation', std:'FHIR',
+  text:'Her first home blood pressure reading arrives as a FHIR Observation, coded with LOINC 85354-9, with systolic and diastolic as components. It is 128/78 mmHg.',
+  raw:`{
+  "resourceType": "Observation",
+  "status": "final",
+  "category": [{ "coding": [{ "system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "vital-signs" }] }],
+  "code": { "coding": [{ "system": "http://loinc.org", "code": "85354-9", "display": "Blood pressure panel with all children optional" }] },
+  "subject": { "reference": "Patient/DEMO0001" },
+  "effectiveDateTime": "2026-12-15T16:35:00+10:30",
+  "component": [
+    { "code": { "coding": [{ "system": "http://loinc.org", "code": "8480-6" }] }, "valueQuantity": { "value": 128, "unit": "mmHg" } },
+    { "code": { "coding": [{ "system": "http://loinc.org", "code": "8462-4" }] }, "valueQuantity": { "value": 78, "unit": "mmHg" } }
+  ]
+}`, hl:'85354-9'},
+ {id:'m18', t:2052, from:'rpm', to:['emr','gp'], type:'Observation', std:'FHIR',
+  text:'An evening reading of 168/98 mmHg crosses her alert threshold. The engine sends the flagged Observation to both the EMR and the GP, so follow-up does not depend on one inbox.',
+  raw:`{
+  "resourceType": "Observation",
+  "status": "final",
+  "code": { "coding": [{ "system": "http://loinc.org", "code": "85354-9", "display": "Blood pressure panel with all children optional" }] },
+  "subject": { "reference": "Patient/DEMO0001" },
+  "effectiveDateTime": "2026-12-15T17:42:00+10:30",
+  "interpretation": [{ "coding": [{ "system": "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation", "code": "H" }] }],
+  "component": [
+    { "code": { "coding": [{ "system": "http://loinc.org", "code": "8480-6" }] }, "valueQuantity": { "value": 168, "unit": "mmHg" } },
+    { "code": { "coding": [{ "system": "http://loinc.org", "code": "8462-4" }] }, "valueQuantity": { "value": 98, "unit": "mmHg" } }
+  ]
+}`, hl:'"H"'},
+];
+MSGS.forEach(m=>{ m.to = m.to.map(d=> typeof d==='string' ? {id:d, st:'ack'} : d);
+  m.lat = m.to.map(d=> d.st==='queued' ? (d.at-m.t)*60000 : 60+Math.round(R()*260)); });
+
+/* ---------- background traffic from other patients ---------- */
+const BG = [];
+{
+  const routes = [['pas',['emr','lis','ris','rx','ed']],['lis',['emr']],['lis',['emr']],['ris',['emr']],['emr',['lis']],
+    ['emr',['rx']],['emr',['ris']],['ed',['emr']],['rpm',['emr']],['emr',['mhr']],['pas',['emr','lis','ris','rx','ed']]];
+  let t = 1;
+  while (t < N){
+    const m = (START+t)%1440, day = m>=420 && m<1260;
+    t += day ? 1.5+R()*4 : 7+R()*14;
+    const [f,to] = routes[Math.floor(R()*routes.length)];
+    BG.push({t, from:f, to:to.map(id=>({id, st: R()<0.015?'nack':'ack'})), bg:true, lat:[40+Math.round(R()*300)]});
+  }
+}
+const ALL = [...MSGS, ...BG].sort((a,b)=>a.t-b.t);
+
+/* ---------- narration steps ---------- */
+const STEPS = [{t:0, text:'A simulated hospital integration engine. Ten systems send messages to the engine, never directly to each other. The engine checks each message, translates codes when needed, and routes it to every system that subscribes. One fictional patient\'s journey is narrated. The faint traffic is everyone else.'}];
+MSGS.forEach(m=>STEPS.push({t:m.t, text:m.text, m}));
+STEPS.push({t:N, text:'End of the replay. Over 35 hours, one admission produced 18 key messages across ten systems, among hundreds of others. Two of them (the rejected order and the offline GP) would have been lost without an engine that queues, retries and keeps a record.'});
+
+/* ---------- system state at time T ---------- */
+function sysState(id, T){
+  const s = {kind:'idle', acks:0, nacks:0, load:0};
+  if (id==='gp' && T>=GP_OFFLINE[0] && T<GP_OFFLINE[1]) s.offline = true;
+  let last=null, lastRole=null, lastSt=null;
+  for (const m of MSGS){ if (m.t>T) break;
+    if (m.from===id){ last=m; lastRole='out'; lastSt=null; }
+    m.to.forEach(d=>{ if (d.id!==id) return;
+      if (d.st==='ack') s.acks++; else if (d.st==='nack') s.nacks++;
+      last=m; lastRole='in'; lastSt=d.st; });
+  }
+  // open error: a nack that has not been replayed yet
+  const err = MSGS.find(m=>m.t<=T && m.to.some(d=>d.id===id && d.st==='nack') && !MSGS.some(r=>r.resolves===m.id && r.t<=T));
+  if (err) s.error = err;
+  s.queue = MSGS.filter(m=>m.t<=T && m.to.some(d=>d.id===id && d.st==='queued' && d.at>T)).length;
+  for (let i=ALL.length-1;i>=0;i--){ const m=ALL[i]; if (m.t>T) continue; if (T-m.t>60) break;
+    if (m.from===id || m.to.some(d=>d.id===id)) s.load++; }
+  if (last && T-last.t < 30){ s.kind = lastRole; s.last = last; s.lastSt = lastSt; }
+  return s;
+}
+
+/* ---------- drawing primitives ---------- */
+const viz = document.getElementById('viz'), vctx = viz.getContext('2d');
+const lanes = document.getElementById('lanes'), lctx = lanes.getContext('2d');
+const bgc = document.getElementById('bg'), bctx = bgc.getContext('2d');
+let W=0,H=0,DPR=1,LW=0,LH=0,layout=null;
+
+function sprite(r,g,b){ const c=document.createElement('canvas'); c.width=c.height=64; const x=c.getContext('2d');
+  const gr=x.createRadialGradient(32,32,0,32,32,32);
+  gr.addColorStop(0,`rgba(${r},${g},${b},1)`); gr.addColorStop(.18,`rgba(${r},${g},${b},.55)`);
+  gr.addColorStop(.5,`rgba(${r},${g},${b},.12)`); gr.addColorStop(1,`rgba(${r},${g},${b},0)`);
+  x.fillStyle=gr; x.fillRect(0,0,64,64); return c; }
+const GLOW = {white:sprite(150,215,255), green:sprite(63,227,154), red:sprite(255,79,110), gold:sprite(232,198,120), ivory:sprite(234,230,220), cyan:sprite(127,216,255)};
+const COL = {green:'#3fe39a', red:'#ff4f6e', gold:'#e2c06f', ivory:'#eae6dc', grey:'#767c88', cyan:'#7fd8ff', dim:'#4c525c'};
+const ST_C = {ack:'green', nack:'red', queued:'gold'};
+const ST_I = {ack:1, nack:2, queued:3};
+
+/* ---------- neural globe: 500 neurons, synapses and travelling impulses ---------- */
+const NET = (() => {
+  const small = innerWidth < 640;
+  const NN = 500, ND = small ? 1800 : 3200, MAXI = small ? 1500 : 2600;
+  const SPEED = 0.85;                       // impulse speed, globe radii per second (keeps wavefronts coherent)
+  const r = rng(4242);
+  const gauss = () => { let u=0; while(!u) u=r(); return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*r()); };
+  const X=new Float32Array(NN), Y=new Float32Array(NN), Z=new Float32Array(NN);
+  const nShell = 280;                       // cortex-like surface layer
+  for (let i=0;i<nShell;i++){
+    const y=1-2*(i+.5)/nShell, rad=Math.sqrt(1-y*y), th=i*2.39996323, k=0.88+r()*0.1;
+    X[i]=Math.cos(th)*rad*k; Y[i]=y*k; Z[i]=Math.sin(th)*rad*k;
+  }
+  const nuc=[[0,0,0]];                      // a central nucleus plus deeper clusters
+  for (let k=0;k<6;k++){ const a=r()*2-1,b=r()*2-1,c=r()*2-1, d=Math.hypot(a,b,c)||1, m=0.3+r()*0.3; nuc.push([a/d*m,b/d*m,c/d*m]); }
+  for (let i=nShell;i<NN;i++){
+    const c=nuc[i%nuc.length], sd = c[0]===0&&c[1]===0 ? 0.11 : 0.13;
+    let px=c[0]+gauss()*sd, py=c[1]+gauss()*sd, pz=c[2]+gauss()*sd;
+    const d=Math.hypot(px,py,pz); if (d>0.78){ px*=0.78/d; py*=0.78/d; pz*=0.78/d; }
+    X[i]=px; Y[i]=py; Z[i]=pz;
+  }
+  const D=(i,j)=>Math.hypot(X[i]-X[j],Y[i]-Y[j],Z[i]-Z[j]);
+  // synapses: 4 nearest neighbours + a few long-range axons
+  const K=4, ea=[], eb=[], adj=Array.from({length:NN},()=>[]), seen=new Set();
+  const addE=(i,j)=>{ if(i===j) return; const key=i<j?i*NN+j:j*NN+i; if(seen.has(key)) return; seen.add(key); ea.push(i); eb.push(j); adj[i].push(j); adj[j].push(i); };
+  for (let i=0;i<NN;i++){
+    const best=[];
+    for (let j=0;j<NN;j++){ if(j===i) continue; const d=D(i,j);
+      if (best.length<K){ best.push([d,j]); best.sort((a,b)=>a[0]-b[0]); }
+      else if (d<best[K-1][0]){ best[K-1]=[d,j]; best.sort((a,b)=>a[0]-b[0]); } }
+    best.forEach(b=>addE(i,b[1]));
+    if (r()<0.06){ const j=Math.floor(r()*NN); if (D(i,j)>0.6) addE(i,j); }
+  }
+  // every neuron also links to a close neighbour nearer the centre, so signals can sink inwards
+  const RAD=i=>Math.hypot(X[i],Y[i],Z[i]);
+  const inward=new Int32Array(NN).fill(-1);
+  for (let i=0;i<NN;i++){ const ri=RAD(i); if (ri<0.12) continue; let bj=-1, bs=1e9;
+    for (let j=0;j<NN;j++){ if (j===i) continue; const rj=RAD(j); if (rj>ri-0.08) continue;
+      const d=D(i,j), sc=d + 0.6*rj; if (d<0.42 && sc<bs){ bs=sc; bj=j; } }
+    if (bj<0){ for (let j=0;j<NN;j++){ const rj=RAD(j); if (rj<ri-0.05){ const sc=D(i,j); if (sc<bs){ bs=sc; bj=j; } } } }
+    if (bj>=0){ inward[i]=bj; addE(i,bj); } }
+  const NE=ea.length, EA=Int32Array.from(ea), EB=Int32Array.from(eb);
+  const routeCache=new Map();
+  function route(i){ if (routeCache.has(i)) return routeCache.get(i);
+    const out=[i]; let c=i; for (let k=0;k<7 && inward[c]>=0;k++){ c=inward[c]; out.push(c); } routeCache.set(i,out); return out; }
+
+  const DX=new Float32Array(ND), DY=new Float32Array(ND), DZ=new Float32Array(ND);
+  for (let d=0; d<ND; d++){ let a=gauss(),b=gauss(),c=gauss(); const n=Math.hypot(a,b,c)||1;
+    const m = d%2 ? 0.9+r()*0.1 : Math.cbrt(r())*0.9; DX[d]=a/n*m; DY[d]=b/n*m; DZ[d]=c/n*m; }
+
+  const act=new Float32Array(NN), refr=new Float32Array(NN), col=new Uint8Array(NN);
+  const SX=new Float32Array(NN), SY=new Float32Array(NN), SD=new Float32Array(NN);
+  const IA=new Int32Array(MAXI), IB=new Int32Array(MAXI), IT=new Float32Array(MAXI), IDur=new Float32Array(MAXI), IE=new Float32Array(MAXI), IC=new Uint8Array(MAXI);
+  const ripples=[];
+  let ic=0, rot=0, tilt=0.38, activity=0, cx0=0, cy0=0, R0=1, ca=1, sa=0, cb=1, sb=0;
+  const RGB=['205,228,255','63,227,154','255,79,110','232,198,120'];
+  const SPR=()=>[GLOW.white,GLOW.green,GLOW.red,GLOW.gold];
+
+  function spawn(a,b,e,c){ if (ic>=MAXI) return;
+    IA[ic]=a; IB[ic]=b; IT[ic]=0; IDur[ic]=0.05+D(a,b)/SPEED; IE[ic]=e; IC[ic]=c; ic++; }
+  function fire(i,e,c,force){
+    if (e<0.08 || (!force && refr[i]>0)) return;
+    act[i]=Math.min(1.5, act[i]+0.3+e*0.8); refr[i]=0.85; col[i]=c;
+    const pr = e>0.55 ? 0.95 : 0.6, nb=adj[i];
+    for (let k=0;k<nb.length;k++) if (Math.random()<pr) spawn(i,nb[k],e*0.78,c);
+  }
+  function project(cx,cy,R){
+    cx0=cx; cy0=cy; R0=R; ca=Math.cos(rot); sa=Math.sin(rot); cb=Math.cos(tilt); sb=Math.sin(tilt);
+    for (let i=0;i<NN;i++){ const x1=X[i]*ca+Z[i]*sa, z1=-X[i]*sa+Z[i]*ca, y1=Y[i]*cb-z1*sb, z2=Y[i]*sb+z1*cb;
+      SX[i]=cx+x1*R; SY[i]=cy+y1*R; SD[i]=(z2+1)/2; }
+  }
+  // the surface neuron a feed plugs into: nearest front-facing one, kept until a clearly better one appears
+  function port(px,py,cur){
+    let best=-1, bd=1e18;
+    for (let i=0;i<nShell;i++){ if (SD[i]<0.55) continue; const d=(SX[i]-px)**2+(SY[i]-py)**2; if (d<bd){ bd=d; best=i; } }
+    if (cur>=0 && SD[cur]>0.5){ const dc=(SX[cur]-px)**2+(SY[cur]-py)**2; if (dc < bd*2.2 + (R0*0.08)**2) return cur; }
+    return best;
+  }
+  function ripple(i,c,e){ ripples.push({i,c,e,t:0}); if (ripples.length>40) ripples.shift(); }
+  function step(dt){
+    const dec=Math.exp(-dt*2.4); let A=0;
+    for (let i=0;i<NN;i++){ act[i]*=dec; A+=act[i]; if (refr[i]>0) refr[i]-=dt; }
+    activity=A;
+    if (Math.random()<dt*1.6) fire(Math.floor(Math.random()*NN), 0.3+Math.random()*0.2, 0);   // resting activity
+    for (let k=ic-1;k>=0;k--){
+      IT[k]+=dt;
+      if (IT[k]>=IDur[k]){
+        const b=IB[k], e=IE[k], c=IC[k]; ic--;
+        if (k!==ic){ IA[k]=IA[ic]; IB[k]=IB[ic]; IT[k]=IT[ic]; IDur[k]=IDur[ic]; IE[k]=IE[ic]; IC[k]=IC[ic]; }
+        fire(b,e,c,false);
+      }
+    }
+    for (let k=ripples.length-1;k>=0;k--){ ripples[k].t+=dt; if (ripples[k].t>0.9) ripples.splice(k,1); }
+  }
+  function draw(x,s){
+    const sp=SPR();
+    // haze
+    const hp=[new Path2D(),new Path2D(),new Path2D()];
+    for (let d=0; d<ND; d++){
+      const x1=DX[d]*ca+DZ[d]*sa, z1=-DX[d]*sa+DZ[d]*ca, y1=DY[d]*cb-z1*sb, z2=DY[d]*sb+z1*cb, dep=(z2+1)/2;
+      const sz=(0.5+0.8*dep)*s; hp[Math.max(0,Math.min(2,Math.floor(dep*3)))].rect(cx0+x1*R0, cy0+y1*R0, sz, sz);
+    }
+    hp.forEach((p,k)=>{ x.fillStyle=`rgba(150,185,230,${0.08+k*0.1})`; x.fill(p); });
+    // synapses
+    const ep=[new Path2D(),new Path2D(),new Path2D(),new Path2D()];
+    for (let e=0;e<NE;e++){ const a=EA[e], b=EB[e], d=(SD[a]+SD[b])/2;
+      const p=ep[Math.max(0,Math.min(3,Math.floor(d*4)))]; p.moveTo(SX[a],SY[a]); p.lineTo(SX[b],SY[b]); }
+    x.lineWidth=0.7;
+    ep.forEach((p,k)=>{ x.strokeStyle=`rgba(150,190,235,${0.04+k*0.07})`; x.stroke(p); });
+    // active synapses light up whole, then the travelling pulse on top
+    const lit=[new Path2D(),new Path2D(),new Path2D(),new Path2D()];
+    const tp=Array.from({length:12},()=>new Path2D()), hd=[new Path2D(),new Path2D(),new Path2D(),new Path2D()];
+    for (let k=0;k<ic;k++){
+      const a=IA[k], b=IB[k], u=IT[k]/IDur[k], t0=Math.max(0,u-0.45), c=IC[k];
+      lit[c].moveTo(SX[a],SY[a]); lit[c].lineTo(SX[b],SY[b]);
+      const ax=SX[a]+(SX[b]-SX[a])*t0, ay=SY[a]+(SY[b]-SY[a])*t0, hx=SX[a]+(SX[b]-SX[a])*u, hy=SY[a]+(SY[b]-SY[a])*u;
+      const lvl = IE[k]>0.55 ? 2 : IE[k]>0.25 ? 1 : 0, tpp=tp[c*3+lvl];
+      tpp.moveTo(ax,ay); tpp.lineTo(hx,hy);
+      const dep=(SD[a]+SD[b])/2;
+      if (IE[k]>0.45) glow(x,sp[c],hx,hy,(5+12*IE[k])*s*(0.5+dep),0.5+0.45*dep);
+      else { const z=(0.9+1.2*dep)*s; hd[c].rect(hx-z/2,hy-z/2,z,z); }
+    }
+    for (let c=0;c<4;c++){
+      x.lineWidth=2.2*s; x.strokeStyle=`rgba(${RGB[c]},${c?0.07:0.04})`; x.stroke(lit[c]);
+      x.lineWidth=1.2*s;
+      for (let l=0;l<3;l++){ x.strokeStyle=`rgba(${RGB[c]},${(c?0.22:0.12)+l*(c?0.25:0.12)})`; x.stroke(tp[c*3+l]); }
+      x.fillStyle=`rgba(${RGB[c]},.9)`; x.fill(hd[c]);
+    }
+    // neuron bodies
+    const np=[new Path2D(),new Path2D(),new Path2D()];
+    for (let i=0;i<NN;i++){ const z=(0.9+1.7*SD[i])*s; np[Math.max(0,Math.min(2,Math.floor(SD[i]*3)))].rect(SX[i]-z/2,SY[i]-z/2,z,z); }
+    np.forEach((p,k)=>{ x.fillStyle=`rgba(225,238,255,${0.25+k*0.3})`; x.fill(p); });
+    for (let i=0;i<NN;i++){ const a=act[i]; if (a<0.04) continue;
+      glow(x,sp[col[i]],SX[i],SY[i],(6+24*Math.min(1,a))*s*(0.4+0.8*SD[i]),Math.min(1,a)*(0.3+0.7*SD[i])); }
+    // arrival ripples
+    ripples.forEach(rp=>{ const u=rp.t/0.9, rad=4*s+R0*0.24*Math.sqrt(u);
+      x.strokeStyle=`rgba(${RGB[rp.c]},${(1-u)*0.75*Math.min(1,rp.e)})`; x.lineWidth=(1.6-u)*s;
+      x.beginPath(); x.arc(SX[rp.i],SY[rp.i],rad,0,7); x.stroke();
+      if (u<0.35) glow(x,sp[rp.c],SX[rp.i],SY[rp.i],R0*0.3,(1-u/0.35)*0.8); });
+  }
+  return { project, port, route, fire:(i,e,c)=>fire(i,e,c,true), ripple, step, draw,
+    pos:i=>[SX[i],SY[i],SD[i]],
+    spin(dr,dt){ rot+=dr; tilt=Math.max(-1.1,Math.min(1.1,tilt+dt)); },
+    get activity(){ return activity; }, get count(){ return NN; } };
+})();
+
+
+
+function glow(x,sp,X,Y,size,a){ if (a<=0) return; x.globalAlpha=Math.min(1,a); x.drawImage(sp,X-size/2,Y-size/2,size,size); x.globalAlpha=1; }
+function bez(p,u){ const v=1-u;
+  return [v*v*v*p[0][0]+3*v*v*u*p[1][0]+3*v*u*u*p[2][0]+u*u*u*p[3][0], v*v*v*p[0][1]+3*v*v*u*p[1][1]+3*v*u*u*p[2][1]+u*u*u*p[3][1]]; }
+function strokeBez(x,p){ x.beginPath(); x.moveTo(p[0][0],p[0][1]); x.bezierCurveTo(p[1][0],p[1][1],p[2][0],p[2][1],p[3][0],p[3][1]); x.stroke(); }
+function polyAt(pts,v){ const n=pts.length-1; if (n<1) return pts[0]; const f=Math.max(0,Math.min(0.9999,v))*n, i=Math.floor(f), t=f-i;
+  return [pts[i][0]+(pts[i+1][0]-pts[i][0])*t, pts[i][1]+(pts[i+1][1]-pts[i][1])*t]; }
+function strokePoly(x,pts){ x.beginPath(); x.moveTo(pts[0][0],pts[0][1]); for (let i=1;i<pts.length;i++) x.lineTo(pts[i][0],pts[i][1]); x.stroke(); }
+function rr(x,X,Y,w,h,r){ x.beginPath(); x.moveTo(X+r,Y); x.arcTo(X+w,Y,X+w,Y+h,r); x.arcTo(X+w,Y+h,X,Y+h,r); x.arcTo(X,Y+h,X,Y,r); x.arcTo(X,Y,X+w,Y,r); x.closePath(); }
+
+/* ---------- layout ---------- */
+function resize(){
+  DPR = Math.min(window.devicePixelRatio||1, 2);
+  W = viz.clientWidth; const narrow = W < 700;
+  H = narrow ? Math.round(W*1.1) : Math.round(Math.max(440, Math.min(620, W*0.53)));
+  viz.style.height=H+'px'; viz.width=W*DPR; viz.height=H*DPR;
+  LW = lanes.clientWidth; LH = lanes.clientHeight; lanes.width=LW*DPR; lanes.height=LH*DPR;
+  const cx=W/2, cy=H*0.5, off = narrow ? W*0.29 : Math.min(W*0.31, 390);
+  const Rr = narrow ? Math.min(off*0.6, H*0.26) : Math.min(W*0.15, H*0.33, 170);
+  const top=H*0.11, bot=H*0.89;
+  const nodes = SYS.map((e,i)=>{ const row = e.side===0 ? i : i-5;
+    const nx = e.side===0 ? cx-off : cx+off, ny = top+(bot-top)*row/4, ang=Math.atan2(ny-cy,nx-cx);
+    return {e, nx, ny, anchor:[cx+Math.cos(ang)*Rr*0.95, cy+Math.sin(ang)*Rr*0.95], flash:0, flashC:'green'}; });
+  const s = narrow ? 0.78 : Math.max(0.85, Math.min(1.1, W/950));
+  layout = {cx,cy,R:Rr,nodes,narrow,s,fs: narrow ? 9 : Math.round(11*s)};
+  drawBackground();
+}
+function drawBackground(){
+  const w=innerWidth, h=innerHeight; bgc.width=w*DPR; bgc.height=h*DPR;
+  const x=bctx; x.setTransform(DPR,0,0,DPR,0,0); x.clearRect(0,0,w,h);
+  for (const side of [0,1]){ const gx=side?w:0, g=x.createRadialGradient(gx,h*0.5,0,gx,h*0.5,Math.max(260,w*0.32));
+    g.addColorStop(0,'rgba(90,170,220,.13)'); g.addColorStop(1,'rgba(90,170,220,0)'); x.fillStyle=g; x.fillRect(0,0,w,h); }
+  const r2=rng(7), band=Math.max(80,w*0.17); x.lineWidth=1;
+  for (let i=0;i<70;i++){ const side=i%2; let px= side ? w-r2()*band*0.3 : r2()*band*0.3, py=r2()*h; const a=0.04+r2()*0.1;
+    x.strokeStyle=`rgba(127,216,255,${a})`; x.beginPath(); x.moveTo(px,py);
+    const segs=2+Math.floor(r2()*3);
+    for (let k=0;k<segs;k++){ const len=20+r2()*band*0.5, dir=side?-1:1;
+      if (k%2===0) px+=dir*len; else { const d=(r2()<.5?-1:1)*len*0.5; px+=dir*Math.abs(d)*0.6; py+=d; } x.lineTo(px,py); }
+    x.stroke(); x.fillStyle=`rgba(180,230,255,${a*2})`; x.beginPath(); x.arc(px,py,1.6,0,7); x.fill(); }
+}
+
+/* ---------- playback ---------- */
+let T=0, prevT=0, playing=false, speedIdx=0, clock=0, last=performance.now(), hubFlash=0;
+const SPEEDS=[1,2,4], BASE=8;     // 1x = 8 simulated minutes per second
+const nextGap = t => { const s = STEPS.find(s=>s.t>t+0.01); return (s?s.t:N) - t; };
+
+/* ---------- packets (real-time animation of each message) ---------- */
+const PK = [];
+function spawn(m){ PK.push({m, age:0, prev:0}); if (PK.length>70) PK.splice(0, PK.length-70); }
+const pathPt = (n,u) => u<=0.75 ? bez(n.p, u/0.75) : polyAt(n.trunk, (u-0.75)/0.25);
+function crossFire(n, u0, u1, e, c){        // fire neurons that a packet passes between u0 and u1
+  const lo=Math.min(u0,u1), hi=Math.max(u0,u1), L=n.rt.length;
+  if (lo<0.75 && hi>=0.75) NET.fire(n.port, e*1.1, c);
+  for (let j=1;j<L;j++){ const th=0.75+0.25*j/(L-1); if (lo<th && hi>=th) NET.fire(n.rt[j], e, c); }
+}
+function trail(x, n, u, dir, colName, size, s, alpha){
+  const sp=GLOW[colName], c=COL[colName];
+  const pts=[]; for (let k=0;k<=8;k++){ const uu=Math.max(0,Math.min(1,u - dir*0.16*k/8)); pts.push(pathPt(n,uu)); }
+  x.strokeStyle=c; x.globalAlpha=0.18*alpha; x.lineWidth=size*0.55; strokePoly(x,pts);
+  x.globalAlpha=0.75*alpha; x.lineWidth=Math.max(1,size*0.12); strokePoly(x,pts); x.globalAlpha=1;
+  const [px,py]=pathPt(n,u); glow(x,sp,px,py,size,alpha);
+  for (let q=1;q<4;q++){ const [qx,qy]=pathPt(n,Math.max(0,Math.min(1,u-dir*q*0.025))); glow(x,sp,qx,qy,size*(0.7-q*0.15),alpha*0.4/q); }
+}
+function drawPackets(x, s, dt){
+  const nodes = layout.nodes, hubN = nodes[0].rt[nodes[0].rt.length-1];
+  for (let i=PK.length-1;i>=0;i--){
+    const pk=PK[i], m=pk.m, bg=!!m.bg, a0=pk.age; pk.age+=dt; const a1=pk.age;
+    const IN = m.from ? (bg?0.9:1.15) : 0, TM = m.term ? 1.2 : 0, OUT = bg?0.9:1.15, total=IN+TM+OUT;
+    const size=(bg?12:26)*s, e = bg?0.28:0.62, alpha = bg?0.45:1;
+    // phase 1: source → engine
+    if (m.from && a0<IN){
+      const n=nodes[SI[m.from]], u0=a0/IN, u1=Math.min(1,a1/IN);
+      crossFire(n,u0,u1,e,0); trail(x,n,u1,1,bg?'white':'cyan',size,s,alpha);
+      if (a1>=IN && !bg){ NET.ripple(hubN,0,1); hubFlash=1; }
+    }
+    if (!m.from && a0===0 && !bg){ NET.ripple(hubN,3,1); hubFlash=1; }
+    // phase 2: terminology lookup, out and back
+    if (m.term && a1>IN && a0<IN+TM){
+      const n=nodes[SI.term], half=TM/2, k0=(a0-IN), k1=Math.min(TM,a1-IN);
+      if (k1<half){ const u0=1-Math.max(0,k0)/half, u1=1-k1/half; crossFire(n,u0,u1,0.45,0); trail(x,n,u1,-1,'cyan',size*0.8,s,1); }
+      else { const u0=Math.max(0,(k0-half)/half), u1=Math.min(1,(k1-half)/half); crossFire(n,u0,u1,0.45,0); trail(x,n,u1,1,'ivory',size*0.8,s,1);
+        if (k0<half){ n.flash=1; n.flashC='cyan'; } }
+    }
+    // phase 3: engine → each destination
+    if (a1>IN+TM){
+      const k0=Math.max(0,a0-IN-TM), k1=Math.min(OUT,a1-IN-TM);
+      m.to.forEach(d=>{ const n=nodes[SI[d.id]], cn=ST_C[d.st], u0=1-k0/OUT, u1=Math.max(0,1-k1/OUT);
+        crossFire(n,u0,u1,e,ST_I[d.st]);
+        if (d.st==='queued' && u1<0.62){ trail(x,n,0.62,-1,'gold',size,s,alpha*(0.6+0.4*Math.sin(clock*8))); }
+        else trail(x,n,u1,-1,cn,size,s,alpha);
+        if (u1<=0 && u0>0 && !bg){ n.flash=1; n.flashC = d.st==='queued'?'gold':cn; }
+      });
+    }
+    if (a1>total+0.15) PK.splice(i,1);
+  }
+}
+
+/* ---------- main viz ---------- */
+function drawViz(dt, states){
+  const x=vctx, L=layout, s=L.s; x.setTransform(DPR,0,0,DPR,0,0); x.clearRect(0,0,W,H);
+  const {cx,cy}=L, Rr=L.R;
+  NET.project(cx,cy,Rr);
+  const A=Math.min(1, NET.activity/(NET.count*0.06));
+  hubFlash=Math.max(0,hubFlash-dt*1.6);
+  const inten=0.15+0.25*A+0.2*hubFlash+0.03*Math.sin(clock*1.3);
+  const g=x.createRadialGradient(cx,cy,0,cx,cy,Rr*1.4);
+  g.addColorStop(0,`rgba(120,190,240,${inten})`); g.addColorStop(.5,`rgba(50,110,160,${inten*.3})`); g.addColorStop(1,'rgba(20,30,50,0)');
+  x.fillStyle=g; x.beginPath(); x.arc(cx,cy,Rr*1.4,0,7); x.fill();
+  x.strokeStyle='rgba(255,255,255,.06)'; x.lineWidth=1; x.beginPath(); x.arc(cx,cy,Rr*1.04,0,7); x.stroke();
+  x.lineCap='round'; x.lineJoin='round';
+  [[clock*0.25,0.9,'rgba(127,216,255,.5)'],[clock*-0.18+2.4,0.6,'rgba(120,230,200,.4)']].forEach(([a,len,c])=>{
+    x.strokeStyle=c; x.lineWidth=2; x.beginPath(); x.arc(cx,cy,Rr*1.12,a,a+len); x.stroke(); });
+  x.font=`600 ${Math.max(8,L.fs-2)}px 'JetBrains Mono',ui-monospace,monospace`; x.textAlign='center'; x.fillStyle='rgba(127,216,255,.55)';
+  x.fillText('INTEGRATION ENGINE', cx, cy+Rr*1.28);
+
+  // update plug points, routes and base lines
+  L.nodes.forEach(n=>{
+    n.port = NET.port(n.anchor[0], n.anchor[1], n.port ?? -1);
+    const [tx,ty]=NET.pos(n.port);
+    if (n.px==null){ n.px=tx; n.py=ty; } else { const k=Math.min(1,dt*10); n.px+=(tx-n.px)*k; n.py+=(ty-n.py)*k; }
+    n.p=[[n.nx,n.ny],[n.nx+(n.px-n.nx)*0.45,n.ny],[n.nx+(n.px-n.nx)*0.75,n.py],[n.px,n.py]];
+    n.rt=NET.route(n.port); n.trunk=n.rt.map(i=>{ const q=NET.pos(i); return [q[0],q[1]]; }); n.trunk[0]=[n.px,n.py];
+  });
+
+  x.globalCompositeOperation='lighter';
+  NET.step(dt); NET.draw(x,s);
+  L.nodes.forEach(n=>{ const st=states[n.e.id];
+    x.lineWidth=1;
+    if (st.offline){ x.setLineDash([3,5]); x.strokeStyle='rgba(255,79,110,.35)'; strokeBez(x,n.p); x.setLineDash([]); }
+    else if (st.error){ x.strokeStyle='rgba(255,79,110,.4)'; strokeBez(x,n.p); x.strokeStyle='rgba(255,79,110,.18)'; strokePoly(x,n.trunk); }
+    else { x.strokeStyle='rgba(190,215,235,.16)'; strokeBez(x,n.p); x.strokeStyle='rgba(190,215,235,.08)'; strokePoly(x,n.trunk); }
+    glow(x,GLOW.white,n.px,n.py,12*s,.3);
+  });
+  drawPackets(x,s,dt);
+  glow(x,GLOW.white,cx,cy,Rr*0.5,.08+.25*A+.3*hubFlash);
+  x.globalCompositeOperation='source-over';
+  L.nodes.forEach(n=>{ n.flash=Math.max(0,n.flash-dt*1.2); drawNode(x,n,states[n.e.id]); });
+}
+
+function drawNode(x,n,st){
+  const L=layout, s=L.s, {nx,ny}=n, fs=L.fs, narrow=L.narrow;
+  let tone='ivory';
+  if (st.offline) tone='grey'; else if (st.error) tone='red'; else if (st.queue) tone='gold';
+  else if (st.kind==='in') tone = ST_C[st.lastSt]||'green'; else if (st.kind==='out') tone='cyan';
+  const c = tone==='grey' ? COL.grey : COL[tone];
+  x.globalCompositeOperation='lighter';
+  glow(x, GLOW[tone==='grey'?'red':tone]||GLOW.ivory, nx, ny, (tone==='ivory'?26:40)*s, tone==='ivory'?.18:tone==='grey'?.12:.5);
+  if (n.flash>0) glow(x, GLOW[n.flashC], nx, ny, 70*s, n.flash*0.9);
+  x.globalCompositeOperation='source-over';
+  x.fillStyle='#0a0d12'; x.beginPath(); x.arc(nx,ny,10*s,0,7); x.fill();
+  x.strokeStyle=c; x.globalAlpha = tone==='ivory'?.5:.9; x.lineWidth=1.4*s; x.beginPath(); x.arc(nx,ny,10*s,0,7); x.stroke();
+  x.globalAlpha=1; x.fillStyle=c; x.beginPath(); x.arc(nx,ny,(tone==='ivory'?3.4:4.4)*s,0,7); x.fill();
+  // load ring
+  const lf=Math.min(1, st.load/22), r=14.5*s;
+  x.strokeStyle='rgba(255,255,255,.07)'; x.lineWidth=2*s; x.beginPath(); x.arc(nx,ny,r,0,7); x.stroke();
+  if (lf>0.02){ x.strokeStyle='rgba(127,216,255,.75)'; x.lineCap='round'; x.beginPath(); x.arc(nx,ny,r,-Math.PI/2,-Math.PI/2+lf*Math.PI*2); x.stroke(); }
+  // acks / nacks received
+  const dots=[...Array(Math.min(8,st.acks)).fill(COL.green), ...Array(Math.min(4,st.nacks)).fill(COL.red)];
+  dots.forEach((dc,i)=>{ x.fillStyle=dc; x.beginPath(); x.arc(nx-(dots.length-1)*2.7*s+i*5.4*s, ny-21*s, 1.7*s,0,7); x.fill(); });
+  // labels
+  const left=n.e.side===0, tx= left ? nx-22*s : nx+22*s;
+  x.textAlign = left?'right':'left'; x.textBaseline='middle';
+  x.font=`700 ${fs+1}px 'JetBrains Mono',ui-monospace,monospace`; x.fillStyle=COL.ivory;
+  x.fillText(narrow ? n.e.short : n.e.name, tx, ny-12*s);
+  let label, fill='rgba(18,21,27,.92)', ink='#d8d4ca', border='rgba(255,255,255,.18)';
+  if (st.offline){ label = narrow?'OFFLINE':`○ OFFLINE · ${st.queue} queued`; ink=COL.red; border='rgba(255,79,110,.45)'; }
+  else if (st.error){ label = narrow?'✗ AE':`✗ ${st.error.type} · AE`; fill='rgba(255,79,110,.92)'; ink='#1a0508'; border=null; }
+  else if (st.kind==='in'){ const ok=st.lastSt; label = narrow ? (ok==='ack'?'✓ AA':ok==='queued'?'QUEUED':'✗') : `${ok==='ack'?'✓':ok==='queued'?'⏳':'✗'} ${st.last.type}${ok==='ack'?' · AA':''}`;
+    if (ok==='ack'){ fill='rgba(63,227,154,.92)'; ink='#04140b'; border=null; } else if (ok==='queued'){ fill='rgba(226,192,111,.92)'; ink='#1b1508'; border=null; } }
+  else if (st.kind==='out'){ label = narrow?'↑ SENT':`↑ ${st.last.type}`; fill='rgba(127,216,255,.9)'; ink='#04131c'; border=null; }
+  else label = narrow ? 'ONLINE' : '● CONNECTED';
+  x.font=`600 ${fs-1.5}px 'JetBrains Mono',ui-monospace,monospace`;
+  const tw=x.measureText(label).width, ph=fs+3, pw=tw+10, px= left?tx-pw:tx, py=ny+2*s;
+  x.fillStyle=fill; rr(x,px,py-ph/2+1,pw,ph,ph/2); x.fill(); if (border){ x.strokeStyle=border; x.lineWidth=1; x.stroke(); }
+  x.fillStyle=ink; x.textAlign='left'; x.fillText(label, px+5, py+1.5);
+  if (!narrow){ x.textAlign= left?'right':'left'; x.font=`400 ${fs-2.5}px 'JetBrains Mono',ui-monospace,monospace`; x.fillStyle=COL.grey;
+    x.fillText(n.e.sub.toUpperCase(), tx, ny+17*s); }
+}
+
+/* ---------- timeline lanes ---------- */
+function drawLanes(){
+  const x=lctx, w=LW, h=LH; x.setTransform(DPR,0,0,DPR,0,0); x.clearRect(0,0,w,h);
+  const l = w<600 ? 44 : 120, r=14, t=10, b=22, iw=w-l-r, ih=h-t-b, rh=ih/SYS.length;
+  const X=tt=>l+iw*tt/N, Y=i=>t+rh*(i+0.5);
+  // night shading 21:00–07:00
+  for (let tt=0; tt<N; tt+=10){ const m=(START+tt)%1440; if (m>=1260 || m<420){ x.fillStyle='rgba(80,110,160,.06)'; x.fillRect(X(tt),t,iw*10/N+0.5,ih); } }
+  x.font=`400 ${w<600?8.5:9.5}px 'JetBrains Mono',ui-monospace,monospace`; x.textBaseline='middle';
+  SYS.forEach((sy,i)=>{ x.fillStyle='rgba(255,255,255,.035)'; x.fillRect(l,Y(i)-0.5,iw,1);
+    x.fillStyle=COL.grey; x.textAlign='right'; x.fillText(w<600?sy.short:sy.name, l-8, Y(i)); });
+  x.textAlign='center';
+  for (let tt=0; tt<=N; tt+=30){ const m=(START+tt)%1440; if (m%240===0){ x.fillStyle=COL.grey; x.fillText(m===0?`Day ${dayOf(tt)}`:hm(tt), X(tt), h-9);
+      x.fillStyle='rgba(255,255,255,.05)'; x.fillRect(X(tt),t,1,ih); } }
+  // offline window
+  x.fillStyle='rgba(255,79,110,.12)'; x.fillRect(X(GP_OFFLINE[0]),Y(SI.gp)-rh*0.35,X(GP_OFFLINE[1])-X(GP_OFFLINE[0]),rh*0.7);
+  // background traffic
+  BG.forEach(m=>{ const past=m.t<=T; x.fillStyle = past?'rgba(160,190,220,.35)':'rgba(160,190,220,.1)';
+    x.fillRect(X(m.t)-0.5, Y(SI[m.from])-0.5, 1.5, 1.5); });
+  // narrated messages
+  MSGS.forEach(m=>{ const past=m.t<=T, a=past?1:0.25, xx=X(m.t);
+    const rows=[m.from?SI[m.from]:null, ...m.to.map(d=>SI[d.id])].filter(v=>v!=null);
+    x.strokeStyle=`rgba(127,216,255,${0.3*a})`; x.lineWidth=1; x.beginPath(); x.moveTo(xx,Y(Math.min(...rows))); x.lineTo(xx,Y(Math.max(...rows))); x.stroke();
+    if (m.term){ const yy=Y(SI.term); x.strokeStyle=`rgba(234,230,220,${0.35*a})`; x.beginPath(); x.moveTo(xx,Y(Math.max(...rows))); x.lineTo(xx,yy); x.stroke();
+      x.fillStyle=`rgba(234,230,220,${a})`; x.beginPath(); x.moveTo(xx,yy-3.5); x.lineTo(xx+3.5,yy); x.lineTo(xx,yy+3.5); x.lineTo(xx-3.5,yy); x.closePath(); x.fill(); }
+    if (m.from){ x.strokeStyle=`rgba(127,216,255,${a})`; x.lineWidth=1.4; x.beginPath(); x.arc(xx,Y(SI[m.from]),3.2,0,7); x.stroke(); }
+    m.to.forEach(d=>{ const yy=Y(SI[d.id]); x.globalAlpha=a; x.fillStyle=COL[ST_C[d.st]]; x.beginPath(); x.arc(xx,yy,3,0,7); x.fill();
+      if (d.st==='queued'){ x.strokeStyle=COL.gold; x.setLineDash([2,3]); x.beginPath(); x.moveTo(xx,yy); x.lineTo(X(d.at),yy); x.stroke(); x.setLineDash([]); }
+      x.globalAlpha=1; });
+  });
+  const cx=X(T); x.strokeStyle='rgba(234,230,220,.5)'; x.setLineDash([3,3]); x.beginPath(); x.moveTo(cx,t); x.lineTo(cx,t+ih); x.stroke(); x.setLineDash([]);
+  x.fillStyle=COL.cyan; x.beginPath(); x.moveTo(cx-4,t-2); x.lineTo(cx+4,t-2); x.lineTo(cx,t+4); x.closePath(); x.fill();
+  lanes._map = {l,iw};
+}
+
+/* ---------- HL7 v2.4 field names, for the inspector ---------- */
+const FN = {
+ MSH:['','Field Separator','Encoding Characters','Sending Application','Sending Facility','Receiving Application','Receiving Facility','Date/Time of Message','Security','Message Type','Message Control ID','Processing ID','Version ID','Sequence Number','Continuation Pointer','Accept Acknowledgment Type','Application Acknowledgment Type','Country Code','Character Set','Principal Language of Message'],
+ EVN:['','Event Type Code','Recorded Date/Time','Date/Time Planned Event','Event Reason Code','Operator ID','Event Occurred','Event Facility'],
+ PID:['','Set ID','Patient ID','Patient Identifier List','Alternate Patient ID','Patient Name','Mother\'s Maiden Name','Date/Time of Birth','Administrative Sex','Patient Alias','Race (AU: Indigenous status)','Patient Address','County Code','Phone Number – Home','Phone Number – Business','Primary Language','Marital Status','Religion','Patient Account Number','SSN Number','Driver\'s License Number','Mother\'s Identifier','Ethnic Group','Birth Place','Multiple Birth Indicator','Birth Order','Citizenship','Veterans Military Status','Nationality','Patient Death Date and Time','Patient Death Indicator'],
+ PD1:['','Living Dependency','Living Arrangement','Patient Primary Facility','Patient Primary Care Provider Name & ID','Student Indicator','Handicap','Living Will Code','Organ Donor Code','Separate Bill','Duplicate Patient','Publicity Code','Protection Indicator'],
+ NK1:['','Set ID','Name','Relationship','Address','Phone Number','Business Phone Number','Contact Role'],
+ PV1:['','Set ID','Patient Class','Assigned Patient Location','Admission Type','Preadmit Number','Prior Patient Location','Attending Doctor','Referring Doctor','Consulting Doctor','Hospital Service','Temporary Location','Preadmit Test Indicator','Re-admission Indicator','Admit Source','Ambulatory Status','VIP Indicator','Admitting Doctor','Patient Type','Visit Number','Financial Class','Charge Price Indicator','Courtesy Code','Credit Rating','Contract Code','Contract Effective Date','Contract Amount','Contract Period','Interest Code','Transfer to Bad Debt Code','Transfer to Bad Debt Date','Bad Debt Agency Code','Bad Debt Transfer Amount','Bad Debt Recovery Amount','Delete Account Indicator','Delete Account Date','Discharge Disposition','Discharged to Location','Diet Type','Servicing Facility','Bed Status','Account Status','Pending Location','Prior Temporary Location','Admit Date/Time','Discharge Date/Time'],
+ PV2:['','Prior Pending Location','Accommodation Code','Admit Reason','Transfer Reason','Patient Valuables','Patient Valuables Location','Visit User Code','Expected Admit Date/Time','Expected Discharge Date/Time'],
+ AL1:['','Set ID','Allergen Type Code','Allergen Code/Mnemonic/Description','Allergy Severity Code','Allergy Reaction Code','Identification Date'],
+ DG1:['','Set ID','Diagnosis Coding Method','Diagnosis Code','Diagnosis Description','Diagnosis Date/Time','Diagnosis Type'],
+ MRG:['','Prior Patient Identifier List','Prior Alternate Patient ID','Prior Patient Account Number','Prior Patient ID','Prior Visit Number','Prior Alternate Visit ID','Prior Patient Name'],
+ ORC:['','Order Control','Placer Order Number','Filler Order Number','Placer Group Number','Order Status','Response Flag','Quantity/Timing','Parent','Date/Time of Transaction','Entered By','Verified By','Ordering Provider','Enterer\'s Location','Call Back Phone Number','Order Effective Date/Time','Order Control Code Reason','Entering Organization','Entering Device','Action By','Advanced Beneficiary Notice Code','Ordering Facility Name','Ordering Facility Address','Ordering Facility Phone Number','Ordering Provider Address'],
+ OBR:['','Set ID','Placer Order Number','Filler Order Number','Universal Service Identifier','Priority','Requested Date/Time','Observation Date/Time','Observation End Date/Time','Collection Volume','Collector Identifier','Specimen Action Code','Danger Code','Relevant Clinical Information','Specimen Received Date/Time','Specimen Source','Ordering Provider','Order Callback Phone Number','Placer Field 1','Placer Field 2','Filler Field 1','Filler Field 2','Results Rpt/Status Chng – Date/Time','Charge to Practice','Diagnostic Serv Sect ID','Result Status','Parent Result','Quantity/Timing','Result Copies To','Parent','Transportation Mode','Reason for Study','Principal Result Interpreter','Assistant Result Interpreter','Technician','Transcriptionist','Scheduled Date/Time'],
+ OBX:['','Set ID','Value Type','Observation Identifier','Observation Sub-ID','Observation Value','Units','References Range','Abnormal Flags','Probability','Nature of Abnormal Test','Observation Result Status','Effective Date of Reference Range','User Defined Access Checks','Date/Time of the Observation','Producer\'s ID','Responsible Observer','Observation Method'],
+ NTE:['','Set ID','Source of Comment','Comment','Comment Type'],
+ RXE:['','Quantity/Timing','Give Code','Give Amount – Minimum','Give Amount – Maximum','Give Units','Give Dosage Form','Provider\'s Administration Instructions','Deliver-to Location','Substitution Status','Dispense Amount','Dispense Units','Number of Refills','Ordering Provider\'s DEA Number','Pharmacist/Treatment Supplier\'s Verifier ID','Prescription Number','Number of Refills Remaining','Number of Refills/Doses Dispensed','D/T of Most Recent Refill or Dose Dispensed','Total Daily Dose','Needs Human Review'],
+ RXR:['','Route','Administration Site','Administration Device','Administration Method'],
+ MSA:['','Acknowledgment Code','Message Control ID','Text Message','Expected Sequence Number','Delayed Acknowledgment Type','Error Condition'],
+ ERR:['','Error Code and Location'],
+ RF1:['','Referral Status','Referral Priority','Referral Type','Referral Disposition','Referral Category','Originating Referral Identifier','Effective Date','Expiration Date','Process Date','Referral Reason','External Referral Identifier'],
+ PRD:['','Provider Role','Provider Name','Provider Address','Provider Location','Provider Communication Information','Preferred Method of Contact','Provider Identifiers','Effective Start Date of Provider Role','Effective End Date of Provider Role'],
+};
+const SEGN = {MSH:'Message Header',EVN:'Event Type',PID:'Patient Identification',PD1:'Patient Additional Demographic',NK1:'Next of Kin',PV1:'Patient Visit',PV2:'Patient Visit – Additional',AL1:'Patient Allergy',DG1:'Diagnosis',MRG:'Merge Patient Information',ORC:'Common Order',OBR:'Observation Request',OBX:'Observation/Result',NTE:'Notes and Comments',RXE:'Pharmacy Encoded Order',RXR:'Pharmacy Route',MSA:'Message Acknowledgment',ERR:'Error',RF1:'Referral Information',PRD:'Provider Data'};
+
+/* ---------- inspector ---------- */
+const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const sp = (c,t)=>`<span class="${c}">${t}</span>`;
+function fieldHTML(v){       // colour the ~ ^ & separators inside a field
+  return v.split('~').map(r=>r.split('^').map(c=>c.split('&').map(esc).join(sp('c','&amp;'))).join(sp('c','^'))).join(sp('c','~'));
+}
+function hl7HTML(raw, hlf){
+  let done=false;
+  return raw.split('\n').map(line=>{
+    const mm=line.match(/^([A-Z][A-Z0-9]{2})\|/);
+    if (!mm) return sp('cm',esc(line));
+    const id=mm[1], f=line.split('|'); let out=`<span class="s" data-seg="${id}">${id}</span>`;
+    for (let i=1;i<f.length;i++){
+      const n = id==='MSH' ? i+1 : i, key=`${id}-${n}`;
+      const val = (id==='MSH' && i===1) ? esc(f[i]) : fieldHTML(f[i]);
+      const isHl = !done && key===hlf && f[i]!=='' ; if (isHl) done=true;
+      out += sp('p','|') + (f[i]==='' ? '' : `<span class="f${isHl?' hl':''}" data-f="${key}" data-v="${esc(f[i])}">${val}</span>`);
+    }
+    return out;
+  }).join('\n');
+}
+function otherHTML(m){
+  let raw=m.raw;
+  if (m.hl){ const i=raw.indexOf(m.hl); if (i>=0) raw = raw.slice(0,i)+'\u0001'+m.hl+'\u0002'+raw.slice(i+m.hl.length); }
+  let h = esc(raw).replace(/&quot;/g,'"');
+  if (m.std==='FHIR') h = h.replace(/"([^"]+)"(\s*:)/g,'<span class="k">"$1"</span>$2').replace(/:\s*"([^"]*)"/g,': <span class="v">"$1"</span>');
+  else h = h.replace(/(\w+)="([^"]*)"/g,'$1=<span class="v">"$2"</span>').replace(/&lt;(\/?)([\w:]+)/g,'&lt;$1<span class="s">$2</span>');
+  return h.replace('\u0001','<span class="hl">').replace('\u0002','</span>');
+}
+const STD_NAME = {HL7v2:'HL7 v2.4', FHIR:'FHIR R4', CDA:'CDA R2'};
+const FEXP_DEFAULT = 'Tap or hover over any field to see its name and components.';
+function explainField(el){
+  const key=el.dataset.f, [segId,n]=key.split('-'), v=el.dataset.v.replace(/&quot;/g,'"');
+  const name=(FN[segId]&&FN[segId][+n])||'Field';
+  let comps='';
+  if (!(segId==='MSH' && +n<=2)){
+    const reps=v.split('~');
+    comps = reps.map((r,ri)=>{ const c=r.split('^'); if (c.length<2) return '';
+      return (reps.length>1?`<div class="rep">repeat ${ri+1}</div>`:'')+c.map((x,ci)=> x?`<span class="cp"><b>.${ci+1}</b> ${esc(x)}</span>`:'').join(''); }).join('');
+  }
+  $('fexp').innerHTML = `<div><span class="fk">${key}</span> <span class="fn">${esc(name)}</span> <span class="sg">· ${esc(SEGN[segId]||'')} segment</span></div>`+
+    `<div class="fv">${esc(v)}</div>`+(comps?`<div class="comps">${comps}</div>`:'');
+  document.querySelectorAll('#raw .f.sel').forEach(x=>x.classList.remove('sel')); el.classList.add('sel');
+}
+function showInspector(m){
+  const ih=$('ihead'), ir=$('iroute'), raw=$('raw'), fx=$('fexp');
+  if (!m){ ih.innerHTML='<span class="t">Message inspector</span>'; ir.innerHTML=''; raw.textContent='Press Play, or Next to step through the journey message by message.'; fx.style.display='none'; return; }
+  const src = m.from ? SYS[SI[m.from]].name : 'ENGINE (replay from queue)';
+  const nseg = m.std==='HL7v2' ? m.raw.split('\n').filter(l=>/^[A-Z][A-Z0-9]{2}\|/.test(l)).length : 0;
+  ih.innerHTML = `<span class="t">${m.type}</span><span class="tag">${STD_NAME[m.std]}</span>${nseg?`<span class="tag">${nseg} segments</span>`:''}<span>${src} → engine${m.term?' → terminology':''} → ${m.to.length} system${m.to.length>1?'s':''}</span>`;
+  ir.innerHTML = m.to.map(d=>`<span class="rchip ${d.st}">${SYS[SI[d.id]].short} · ${d.st==='ack'?'AA':d.st==='nack'?'AE':'queued'}</span>`).join('');
+  if (m.std==='HL7v2'){
+    raw.innerHTML = hl7HTML(m.raw, m.hlf); fx.style.display='block';
+    const h=raw.querySelector('.f.hl'); if (h) explainField(h); else fx.textContent=FEXP_DEFAULT;
+  } else { raw.innerHTML = otherHTML(m); fx.style.display='none'; }
+  raw.scrollTop=0; raw.scrollLeft=0;
+}
+
+/* ---------- stats ---------- */
+function stats(){
+  let routed=0, ack=0, nack=0, q=0, lat=0, nl=0, term=0;
+  for (const m of ALL){ if (m.t>T) break; routed++; if (m.term) term++;
+    m.to.forEach((d,i)=>{ if (d.st==='ack'){ ack++; lat+=m.lat[i]||m.lat[0]; nl++; } else if (d.st==='nack') nack++;
+      else if (d.st==='queued'){ if (d.at>T) q++; } }); }
+  // delivered retries count as accepted
+  return {routed, ack, nack, q, lat: nl? Math.round(lat/nl) : 0, term};
+}
+
+/* ---------- UI ---------- */
+const $=id=>document.getElementById(id);
+let lastStep=-1;
+const stepIndex = t => { let k=0; for (let i=0;i<STEPS.length;i++) if (STEPS[i].t<=t+1e-6) k=i; return k; };
+function updateUI(){
+  $('clock').textContent = when(T);
+  const k=stepIndex(T);
+  if (k!==lastStep){ lastStep=k; const tx=$('ntxt'); tx.style.opacity=0;
+    setTimeout(()=>{ $('nts').textContent=when(STEPS[k].t); tx.textContent=STEPS[k].text; tx.style.opacity=1; },120);
+    showInspector(STEPS[k].m); }
+  const sc=$('scrub'); if (document.activeElement!==sc || playing) sc.value=Math.floor(T); sc.style.setProperty('--p',(T/N*100)+'%');
+  const st=stats();
+  $('s-routed').textContent=st.routed; $('s-ack').textContent=st.ack; $('s-nack').textContent=st.nack; $('s-q').textContent=st.q;
+  $('s-lat').textContent= st.lat ? st.lat+' ms' : '–'; $('s-term').textContent=st.term;
+  $('play').textContent = playing ? 'Pause' : (T>=N ? 'Replay' : 'Play');
+  $('prev').disabled = k===0 && T<1; $('next').disabled = k>=STEPS.length-1;
+}
+function jumpTo(t, animate){ T=Math.max(0,Math.min(N,t)); prevT=T; if (animate){ const s=STEPS.find(s=>Math.abs(s.t-T)<0.01 && s.m); if (s) spawn(s.m); } }
+$('play').onclick = ()=>{ if (T>=N) jumpTo(0); playing=!playing; };
+$('restart').onclick = ()=>{ jumpTo(0); PK.length=0; playing=true; };
+$('next').onclick = ()=>{ const k=stepIndex(T); if (k<STEPS.length-1) jumpTo(STEPS[k+1].t, true); };
+$('prev').onclick = ()=>{ const k=stepIndex(T); jumpTo((T-STEPS[k].t>2 || k===0) ? STEPS[k].t : STEPS[k-1].t, true); };
+$('speed').onclick = ()=>{ speedIdx=(speedIdx+1)%SPEEDS.length; $('speed').textContent=SPEEDS[speedIdx]+'×'; };
+$('scrub').oninput = e=>jumpTo(+e.target.value);
+$('raw').addEventListener('mouseover', e=>{ const f=e.target.closest('.f'); if (f) explainField(f); });
+$('raw').addEventListener('click', e=>{ const f=e.target.closest('.f'); if (f) explainField(f); });
+lanes.addEventListener('click', e=>{ const b=lanes.getBoundingClientRect(), mp=lanes._map; if (!mp) return;
+  const tt=(e.clientX-b.left-mp.l)/mp.iw*N; let best=null, bd=1e9; MSGS.forEach(m=>{ const d=Math.abs(m.t-tt); if (d<bd){ bd=d; best=m; } });
+  if (best && bd<N*0.04) jumpTo(best.t,true); else jumpTo(tt); });
+document.addEventListener('keydown', e=>{ if (e.target.tagName==='INPUT') return;
+  if (e.code==='Space'){ e.preventDefault(); $('play').click(); }
+  if (e.code==='ArrowRight') $('next').click(); if (e.code==='ArrowLeft') $('prev').click(); });
+
+/* drag the globe */
+let dragging=false, dx0=0, dy0=0;
+viz.style.touchAction='pan-y';
+viz.addEventListener('pointerdown', e=>{ const b=viz.getBoundingClientRect();
+  if (Math.hypot(e.clientX-b.left-layout.cx, e.clientY-b.top-layout.cy) > layout.R*1.25) return;
+  dragging=true; dx0=e.clientX; dy0=e.clientY; viz.setPointerCapture(e.pointerId); viz.style.cursor='grabbing'; });
+viz.addEventListener('pointermove', e=>{ if (!dragging){ const b=viz.getBoundingClientRect();
+    viz.style.cursor = Math.hypot(e.clientX-b.left-layout.cx, e.clientY-b.top-layout.cy) < layout.R*1.25 ? 'grab':'default'; return; }
+  NET.spin((e.clientX-dx0)*0.008,(e.clientY-dy0)*0.006); dx0=e.clientX; dy0=e.clientY; });
+const endDrag=()=>{ dragging=false; viz.style.cursor='grab'; };
+viz.addEventListener('pointerup',endDrag); viz.addEventListener('pointercancel',endDrag);
+
+function frame(now){
+  const dt=Math.min(0.05,(now-last)/1000); last=now; clock+=dt; if (!dragging) NET.spin(dt*0.12,0);
+  let ff=false;
+  if (playing){ const gap=nextGap(T); const mult = gap>75 ? 7 : 1; ff = mult>1;
+    T += dt*BASE*SPEEDS[speedIdx]*mult; if (T>=N){ T=N; playing=false; } }
+  $('ff').classList.toggle('on', ff);
+  if (T>prevT && T-prevT<40){ for (const m of ALL){ if (m.t>T) break; if (m.t>prevT) spawn(m); } }
+  prevT=T;
+  const states=Object.fromEntries(SYS.map(s=>[s.id, sysState(s.id,T)]));
+  drawViz(dt,states); drawLanes(); updateUI();
+  requestAnimationFrame(frame);
+}
+window.addEventListener('resize', resize);
+resize();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(resize);
+setTimeout(()=>{ playing=true; }, 900);
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
